@@ -116,6 +116,16 @@ button{touch-action:manipulation}
 .map-wrap{position:relative;min-height:0;background:var(--map-bg);overflow:hidden}
 #map{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 #map:active{cursor:grabbing}
+/* Shape mode: the map steps aside and one country's outline stands alone */
+#zoom-layer{transition:opacity .25s ease}
+#shape-layer{opacity:0;pointer-events:none;transition:opacity .25s ease}
+#shape-path{fill:var(--accent);stroke:var(--accent);stroke-width:1;stroke-linejoin:round;transition:fill .3s ease,stroke .3s ease}
+#shape-path.in{animation:fadein .28s ease both}
+#shape-path.won{fill:var(--tint);stroke:var(--tint)}
+.solo #zoom-layer{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .25s ease,visibility 0s .25s}
+.solo #shape-layer{opacity:1}
+.solo #map,.solo #map:active{cursor:default}
+.map-wrap.solo .legend,.map-wrap.solo .zoomer{display:none}
 .sphere{fill:var(--sea);stroke:var(--grat);stroke-width:1;vector-effect:non-scaling-stroke}
 .grat{fill:none;stroke:var(--grat);stroke-width:.6;vector-effect:non-scaling-stroke;pointer-events:none}
 .water{font-family:var(--font-water);font-style:italic;fill:var(--water-ink);text-anchor:middle;pointer-events:none;letter-spacing:.04em}
@@ -137,6 +147,7 @@ button{touch-action:manipulation}
 .lbl.on{opacity:1}
 .ping{fill:none;stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none;transform-box:fill-box;transform-origin:center;animation:ping 1.5s ease-out infinite}
 @keyframes pulse{50%{fill-opacity:.55}}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
 @keyframes ping{from{transform:scale(.35);opacity:1}to{transform:scale(1.5);opacity:0}}
 @keyframes rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 @keyframes drop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
@@ -170,7 +181,7 @@ button{touch-action:manipulation}
   .field{margin-left:auto}
   .field span{display:none}
   .seg{width:100%}
-  .seg button{flex:1 1 0;padding:7px 4px}
+  .seg button{flex:1 1 0;padding:7px 2px}
   .q-main{line-height:28px}
   .q-main.long{font-size:1.12rem}
   .q-foot{min-height:42px}
@@ -181,8 +192,8 @@ button{touch-action:manipulation}
   .legend{font-size:.72rem;gap:3px 10px}
 }
 @media (prefers-reduced-motion:reduce){
-  .c.target,.m.target,.ping,.q-main.in,.summary{animation:none}
-  .c,.m,.lbl,.bar i,.toast,.btn,.choice,.seg button,.reset{transition:none}
+  .c.target,.m.target,.ping,.q-main.in,.summary,#shape-path.in{animation:none}
+  .c,.m,.lbl,.bar i,.toast,.btn,.choice,.seg button,.reset,#zoom-layer,#shape-layer,#shape-path,.solo #zoom-layer{transition:none}
 }
 </style>
 <style>
@@ -209,6 +220,7 @@ input{-webkit-user-select:text;user-select:text}
         <button type="button" id="mode-explore" data-mode="explore" aria-pressed="false">Explore</button>
         <button type="button" id="mode-find" data-mode="find" aria-pressed="false">Find</button>
         <button type="button" id="mode-name" data-mode="name" aria-pressed="false">Name</button>
+        <button type="button" id="mode-shape" data-mode="shape" aria-pressed="false">Shape</button>
         <button type="button" id="mode-type" data-mode="type" aria-pressed="false">Type</button>
       </div>
     </div>
@@ -251,6 +263,7 @@ input{-webkit-user-select:text;user-select:text}
         <g id="markers"></g>
         <circle class="ping" id="ping" r="16" display="none"></circle>
       </g>
+      <g id="shape-layer"><path id="shape-path"></path></g>
     </svg>
     <ul class="legend" id="legend" hidden>
       <li><span class="sw ok"></span>First try</li>
@@ -327,7 +340,9 @@ const WATERS=[
   ['Gulf of Guinea',[2.5,1.2],'s'],['Coral Sea',[155,-16],'s'],['Tasman Sea',[161,-38],'s'],['North Sea',[3,56.5],'s'],
   ['Black Sea',[34.5,43.3],'s'],['Gulf of Mexico',[-90,25],'s'],['Hudson Bay',[-85.5,60],'s'],['Norwegian Sea',[3,67.5],'s']
 ].map(([n,p,k])=>({n,p,k,x:0,y:0}));
-const MODES=['explore','find','name','type'];
+const MODES=['explore','find','name','shape','type'];
+const isPick=m=>m==='name'||m==='shape';   /* answered by choosing one of four */
+const HAS_SHAPES=QUIZ.some(id=>meta[id].sh);
 const MAX_TRIES=3;
 const mq=q=>!!(window.matchMedia&&matchMedia(q).matches);
 const reduced=mq('(prefers-reduced-motion: reduce)');
@@ -375,7 +390,7 @@ function coords(p){
 const prefs=store.get();
 const state={
   region:REGIONS[prefs.region]?prefs.region:'World',
-  mode:MODES.includes(prefs.mode)?prefs.mode:'find',
+  mode:MODES.includes(prefs.mode)&&(prefs.mode!=='shape'||HAS_SHAPES)?prefs.mode:'find',
   pool:[],round:[],queue:[],status:{},missed:new Set(),lastMissed:[],
   cur:null,tries:0,phase:'idle',first:0,shown:null,selected:null,back:null,
   msg:'',msgKind:'',waiting:false,flew:false,timer:null,choiceIds:[]
@@ -388,6 +403,7 @@ let W=0,H=0,proj=null,path=null,ppd=1,curT=d3.zoomIdentity;
 const G={};
 let pending=null, cutAt=0;
 const zoom=d3.zoom().scaleExtent([1,48]).on('zoom',e=>{if(e.sourceEvent){pending=null; if(state.mode==='find') state.flew=false;} curT=e.transform;layer.attr('transform',curT);updateScaled();});
+zoom.filter(e=>!wrap.classList.contains('solo')&&(!e.ctrlKey||e.type==='wheel')&&!e.button);
 svg.call(zoom).on('dblclick.zoom',null);
 
 const patterns=[0,1,2,3,4].map(i=>{
@@ -473,8 +489,8 @@ function redraw(reset){
   markers.each(function(id){
     const g=G[id];
     this.setAttribute('cx',g.x); this.setAttribute('cy',g.y);
-    this.setAttribute('display',g.vis&&poolSet.has(id)?'inline':'none');
   });
+  syncMarkers();
   waters.each(function(d){
     const xy=proj(d.p), ok=xy&&visible(d.p)&&(d.k==='o'||!!r.center);
     if(xy){d.x=xy[0];d.y=xy[1];}
@@ -485,6 +501,34 @@ function redraw(reset){
   pending=null;
   svg.interrupt().call(zoom.transform,geoView(keep));
   placePing();
+  if(soloId) drawShape(soloId,true);
+}
+function syncMarkers(){
+  markers.each(function(id){const g=G[id]; this.setAttribute('display',g&&g.vis&&poolSet.has(id)?'inline':'none');});
+}
+/* ---------- Shape mode: one country's outline, alone, drawn around its own centre so it is not distorted ---------- */
+const shapeGeo={};
+let soloId=null;
+function shapeOf(id){
+  if(shapeGeo[id]) return shapeGeo[id];
+  const f=featById.get(id), drop=new Set(meta[id].sx||[]);
+  const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+  return shapeGeo[id]={type:'MultiPolygon',coordinates:polys.filter((_,i)=>!drop.has(i))};
+}
+function drawShape(id,keep){
+  const el=$('shape-path'); soloId=id;
+  if(!id||!featById.get(id)){el.removeAttribute('d'); return;}
+  const g=shapeOf(id), c=meta[id].sc||meta[id].p, vh=viewHeight();
+  const pad=Math.max(22,Math.min(W,vh)*.1), bw=Math.min(W-2*pad,720), bh=Math.min(vh-2*pad,540);
+  const x0=(W-bw)/2, y0=(vh-bh)/2;
+  const p=d3.geoAzimuthalEqualArea().rotate([-c[0],-c[1]]).precision(.2).fitExtent([[x0,y0],[x0+bw,y0+bh]],g);
+  el.setAttribute('d',d3.geoPath(p)(g));
+  el.style.setProperty('--tint','var(--t'+meta[id].c+')');
+  if(!keep){el.classList.remove('won','in'); void el.getBoundingClientRect(); el.classList.add('in');}
+}
+function setSolo(on){
+  wrap.classList.toggle('solo',on);
+  if(!on) soloId=null;
 }
 function syncSize(){
   const r=wrap.getBoundingClientRect();
@@ -568,7 +612,7 @@ function paint(id){
     cl.toggle('sel',id===state.selected);
   }
 }
-function paintAll(){for(const id of els.keys()) paint(id); placePing(); updateLabels();}
+function paintAll(){for(const id of els.keys()) paint(id); syncMarkers(); placePing(); updateLabels();}
 function raise(id){for(const n of els.get(id)||[]) n.parentNode.appendChild(n);}
 function show(id){
   const prev=state.shown; state.shown=id;
@@ -601,8 +645,14 @@ function capLine(id){return meta[id].cap?'Capital: '+meta[id].cap+'.':'';}
 function setMsg(text,kind){state.msg=text||''; state.msgKind=kind||'';}
 
 /* ---------- rounds ---------- */
+/* Shape mode skips countries whose outline is only a few points at this map's detail (microstates, small atolls) */
+function poolFor(region,mode){
+  let ids=region==='World'?QUIZ.slice():QUIZ.filter(id=>meta[id].r===region);
+  if(mode==='shape') ids=ids.filter(id=>meta[id].sh);
+  return ids;
+}
 function setScope(){
-  state.pool=state.region==='World'?QUIZ.slice():QUIZ.filter(id=>meta[id].r===state.region);
+  state.pool=poolFor(state.region,state.mode);
   poolSet=new Set(state.pool);
 }
 /* Each region + mode keeps its own round on this device, so leaving and coming back picks up where you were. */
@@ -634,6 +684,7 @@ function clearRound(){try{localStorage.removeItem(roundKey());}catch(e){}}
 function enterRound(){startRound(null,state.mode==='explore'?null:loadRound());}
 function startRound(ids,saved){
   clearTimeout(state.timer); disarmReset();
+  if(state.mode!=='shape') setSolo(false);
   if(saved){
     state.round=saved.round.slice(); state.queue=saved.queue.slice();
     state.status=saved.status; state.missed=new Set(saved.missed); state.first=saved.first;
@@ -680,12 +731,14 @@ function next(){
   show(null);
   if(!state.queue.length){finish(); return;}
   state.cur=state.queue.shift(); state.tries=0; state.phase='ask'; state.waiting=false; setMsg('');
-  if(state.mode==='name') buildChoices();
+  if(isPick(state.mode)) buildChoices();
   render();
   syncSize();
   if(state.mode==='find'){
     if(state.flew){state.flew=false; moveTo(geoView(state.back));}
     state.back=null;
+  }else if(state.mode==='shape'){
+    state.flew=false; drawShape(state.cur); setSolo(true);
   }else{
     show(state.cur); flyTo(state.cur); state.flew=true;
   }
@@ -699,6 +752,7 @@ function settle(correct,wrongName){
     else{state.status[id]='ok'; state.first++;}
     setMsg(('Correct. '+capLine(id)).trim(),'good'); state.waiting=false;
     if(state.shown===id) show(null); else paint(id);
+    if(state.mode==='shape') $('shape-path').classList.add('won');
     updateLabels();
     state.timer=setTimeout(next,state.mode==='find'?750:1050);
   }else{
@@ -712,6 +766,7 @@ function settle(correct,wrongName){
       setMsg((wrongName?'Not '+wrongName+'. ':state.mode==='find'?'Here it is. ':'')+capLine(id)+(wrongName?'':' It comes round again.'),'bad');
       state.waiting=true;
       if(state.mode==='find'&&!inView(id)){state.back=viewGeo(); flyTo(id); state.flew=true;}
+      else if(state.mode==='shape'){setSolo(false); flyTo(id,true); state.flew=true;}   /* show where it is */
     }
   }
   render();
@@ -738,6 +793,7 @@ function finish(){
   $('sum-drill').hidden=!missed.length;
   $('sum-drill').textContent=missed.length===1?'Drill it again':'Drill those '+missed.length+' again';
   $('summary').hidden=false;
+  setSolo(false);
   render();
   syncSize(); resetView();
   $(missed.length?'sum-drill':'sum-again').focus({preventScroll:true});
@@ -786,7 +842,7 @@ function markChoices(picked){
   }
 }
 function choose(id){
-  if(state.mode!=='name'||state.phase!=='ask') return;
+  if(!isPick(state.mode)||state.phase!=='ask') return;
   markChoices(id);
   if(id===state.cur) settle(true);
   else{state.tries=1; settle(false,meta[id].n);}
@@ -808,7 +864,7 @@ function submitGuess(){
 function giveUp(){
   if(state.phase!=='ask') return;
   state.tries=Math.max(state.tries,1);
-  if(state.mode==='name') markChoices(null);
+  if(isPick(state.mode)) markChoices(null);
   settle(false);
 }
 
@@ -835,10 +891,11 @@ function render(){
     eyebrow='Find on the map'; main=cur?meta[cur].n:'';
     if(!sub) sub=done===0&&state.tries===0?(coarse?'Tap it on the map. Pinch to zoom in on small ones.':'Click it on the map. Scroll to zoom in on small ones.'):'';
   }else{
-    eyebrow=m==='name'?'Name this country':'Type this country';
+    eyebrow=m==='name'?'Name this country':m==='shape'?'Name this outline':'Type this country';
     main=ph==='reveal'&&cur?meta[cur].n:'Which country is this?';
     if(!sub&&m==='type') sub='Small spelling slips are fine.';
     if(!sub&&m==='name'&&done===0&&!coarse) sub='Pick one, or press 1 to 4.';
+    if(!sub&&m==='shape'&&done===0&&ph==='ask') sub='Only the outline this time, with no neighbours to go by.';
   }
   $('eyebrow').textContent=eyebrow;
   const mainEl=$('qmain');
@@ -856,11 +913,11 @@ function render(){
   $('btn-reset').disabled=done===0&&state.missed.size===0&&state.tries===0&&total===state.pool.length;
   $('tries').hidden=!((m==='find'||m==='type')&&live);
   [...$('tries').children].forEach((d,i)=>d.classList.toggle('used',i<state.tries));
-  $('choices').hidden=!(m==='name'&&live);
+  $('choices').hidden=!(isPick(m)&&live);
   $('typer').hidden=!(m==='type'&&live);
   $('btn-check').textContent=ph==='reveal'?'Next':'Check';
   $('btn-skip').hidden=!(ph==='ask'&&quiz);
-  $('btn-skip').textContent=m==='find'?'Show me':m==='name'?'Not sure':'Show answer';
+  $('btn-skip').textContent=m==='find'?'Show me':isPick(m)?'Not sure':'Show answer';
   $('btn-next').hidden=!(ph==='reveal'&&state.waiting&&m!=='type');
   for(const b of $('modes').children) b.setAttribute('aria-pressed',String(b.dataset.mode===m));
   saveRound();
@@ -869,18 +926,21 @@ function render(){
 /* ---------- wiring ---------- */
 const regionSel=$('region');
 for(const name of Object.keys(REGIONS)){
-  const o=document.createElement('option'); o.value=name;
-  const n=name==='World'?QUIZ.length:QUIZ.filter(id=>meta[id].r===name).length;
-  o.textContent=name+' ('+n+')'; regionSel.appendChild(o);
+  const o=document.createElement('option'); o.value=name; regionSel.appendChild(o);
 }
+function labelRegions(){
+  for(const o of regionSel.options) o.textContent=o.value+' ('+poolFor(o.value,state.mode).length+')';
+}
+labelRegions();
 regionSel.value=state.region;
+$('mode-shape').hidden=!HAS_SHAPES;
 function savePrefs(){const p=store.get(); p.region=state.region; p.mode=state.mode; store.set(p);}
 regionSel.addEventListener('change',()=>{
   state.region=regionSel.value; savePrefs(); setScope(); state.flew=false; state.back=null; redraw(true); enterRound();
 });
 $('modes').addEventListener('click',e=>{
   const b=e.target.closest('button[data-mode]'); if(!b||b.dataset.mode===state.mode) return;
-  state.mode=b.dataset.mode; savePrefs(); enterRound();
+  state.mode=b.dataset.mode; savePrefs(); setScope(); labelRegions(); enterRound();
 });
 svg.on('click',e=>{
   const t=e.target.closest('[data-id]'), r=wrap.getBoundingClientRect();
@@ -902,7 +962,7 @@ document.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||e.repeat) return;
   const tag=document.activeElement&&document.activeElement.tagName||'';
   const inField=/^(INPUT|SELECT|TEXTAREA)$/.test(tag);
-  if(state.mode==='name'&&state.phase==='ask'&&!inField&&e.key>='1'&&e.key<='4'){
+  if(isPick(state.mode)&&state.phase==='ask'&&!inField&&e.key>='1'&&e.key<='4'){
     const id=state.choiceIds[+e.key-1]; if(id){e.preventDefault(); choose(id);}
   }else if(e.key==='Enter'&&state.phase==='reveal'&&!inField&&tag!=='BUTTON'){
     e.preventDefault(); next();

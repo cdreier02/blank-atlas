@@ -83,6 +83,71 @@ for(const i of order){
 G.forEach((g,i)=>{meta[g.id].c=col[i];});
 let k=0; for(const id in meta){ if(meta[id].c===undefined){meta[id].c=k++%5;} }
 console.log('colours used',maxc+1,count);
+// Shape mode: which parts of each country make up its silhouette.
+// The main landmass plus whatever sits close to it; far-flung territories (French Guiana, Alaska,
+// the Canaries) would shrink the outline to a speck, so they are left out. Stored per country as
+//   sx: indices of the polygons to leave out (omitted when none), sc: centre to project around,
+//   sh: 1 when the outline has enough detail to be a fair question.
+const RAD=Math.PI/180, KM2=6371.0088*6371.0088;
+const thin=(ring,max)=>{const step=Math.max(1,Math.ceil(ring.length/max));return ring.filter((_,i)=>i%step===0);};
+function shapeParts(f){
+  const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+  const P=polys.map((c,i)=>{
+    const g={type:'Polygon',coordinates:c}, cen=d3.geoCentroid(g);
+    let rho=0; for(const pt of c[0]){const d=d3.geoDistance(cen,pt); if(d>rho) rho=d;}
+    return {i,c,a:d3.geoArea(g),cen,rho,sample:thin(c[0],160),keep:false};
+  }).sort((x,y)=>y.a-x.a);
+  const total=P.reduce((t,p)=>t+p.a,0), near=1.5*RAD, reach=Math.max(near,Math.sqrt(total/Math.PI));
+  const frame=list=>{
+    let x=0,y=0,z=0;
+    for(const p of list){const l=p.cen[0]*RAD, h=p.cen[1]*RAD; x+=p.a*Math.cos(h)*Math.cos(l); y+=p.a*Math.cos(h)*Math.sin(l); z+=p.a*Math.sin(h);}
+    const cen=[Math.atan2(y,x)/RAD,Math.atan2(z,Math.hypot(x,y))/RAD];
+    let r=0; for(const p of list) r=Math.max(r,d3.geoDistance(cen,p.cen)+p.rho);
+    return {cen,r};
+  };
+  // true sea gap between two parts (coarse circle test first, then vertex to vertex)
+  const gapTo=(p,k,limit)=>{
+    if(d3.geoDistance(k.cen,p.cen)-k.rho-p.rho>limit) return Infinity;
+    let best=Infinity;
+    for(const u of p.sample) for(const v of k.sample){const d=d3.geoDistance(u,v); if(d<best) best=d;}
+    return best;
+  };
+  // 1. islands within `near` of each other form one group (an archipelago, or a mainland with its coastal islands)
+  const parent=P.map((_,k)=>k), find=k=>parent[k]===k?k:(parent[k]=find(parent[k]));
+  for(let a=0;a<P.length;a++) for(let b=a+1;b<P.length;b++){
+    if(find(a)!==find(b)&&gapTo(P[a],P[b],near)<=near) parent[find(a)]=find(b);
+  }
+  const groups=new Map();
+  P.forEach((p,k)=>{const r=find(k); if(!groups.has(r)) groups.set(r,[]); groups.get(r).push(p);});
+  const G=[...groups.values()].map(list=>({list,a:list.reduce((t,p)=>t+p.a,0)})).sort((x,y)=>y.a-x.a);
+  // 2. the biggest group is the country; another group joins it if it is a major part of the country,
+  //    or if it is close by and does not make the picture much wider
+  let kept=G[0].list.slice();
+  const r0=frame(kept).r;
+  for(const g of G.slice(1)){
+    let ok=g.a/total>=0.2;
+    if(!ok){
+      let gap=Infinity;
+      for(const p of g.list) for(const k of kept) gap=Math.min(gap,gapTo(p,k,reach));
+      ok=gap<=reach&&frame(kept.concat(g.list)).r<=r0*1.5;
+    }
+    if(ok) kept=kept.concat(g.list);
+  }
+  for(const p of kept) p.keep=true;
+  const fr=frame(kept);
+  let pts=0; for(const p of kept) for(const ring of p.c) pts+=ring.length;
+  const km2=kept.reduce((t,p)=>t+p.a,0)*KM2;
+  return {drop:P.filter(p=>!p.keep).map(p=>p.i).sort((a,b)=>a-b),cen:fr.cen.map(v=>+v.toFixed(2)),pts,km2};
+}
+const shapeLog=[];
+for(const f of topoC.feature(topo,topo.objects.countries).features){
+  const m=meta[f.id]; if(!m||!m.q) continue;
+  const s=shapeParts(f);
+  m.sc=s.cen; if(s.drop.length) m.sx=s.drop;
+  if(s.pts>=30&&s.km2>=1000) m.sh=1; else shapeLog.push(m.n);
+}
+console.log('shape mode leaves out',shapeLog.length+1,'(too little outline detail):',shapeLog.join(', '),'+ Tuvalu');
+console.log('parts left out of silhouettes:',Object.values(meta).filter(m=>m.sx).map(m=>m.n+' '+m.sx.length).join(' | '));
 const out='window.ATLAS='+JSON.stringify({topo,meta})+';';
 fs.writeFileSync(require('path').join(__dirname,'..','docs','atlas-data.js'),out);
 const q=Object.values(meta).filter(m=>m.q); const by={}; q.forEach(m=>by[m.r]=(by[m.r]||0)+1);
