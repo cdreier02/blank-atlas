@@ -74,10 +74,15 @@ button{touch-action:manipulation}
 
 /* question strip: every row keeps its height from question to question so the map never jumps */
 .panel{background:var(--surface);padding-block:10px 0;display:flex;flex-direction:column;gap:4px}
-.q-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:20px}
+.q-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:26px}
 .eyebrow{margin:0;font-size:.74rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .meter{display:flex;align-items:center;gap:10px;flex:none}
 .count{font-variant-numeric:tabular-nums;font-weight:600;font-size:.9rem;color:var(--ink-2)}
+.reset{position:relative;border:1px solid var(--line);background:transparent;color:var(--ink-2);border-radius:7px;height:26px;padding:0 9px;font-size:.78rem;font-weight:600;white-space:nowrap;cursor:pointer;transition:border-color .15s ease,color .15s ease,background-color .15s ease,opacity .15s ease}
+.reset::after{content:"";position:absolute;inset:-9px -6px}
+@media (hover:hover){ .reset:hover:not(:disabled):not(.armed){border-color:var(--ink-2);color:var(--ink)} }
+.reset:disabled{opacity:.4;cursor:default}
+.reset.armed{background:var(--bad);border-color:var(--bad);color:var(--on-bad)}
 .tries{display:inline-flex;gap:5px}
 .tries i{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink-2);transition:background-color .15s ease,border-color .15s ease}
 .tries i.used{background:var(--bad);border-color:var(--bad)}
@@ -177,7 +182,7 @@ button{touch-action:manipulation}
 }
 @media (prefers-reduced-motion:reduce){
   .c.target,.m.target,.ping,.q-main.in,.summary{animation:none}
-  .c,.m,.lbl,.bar i,.toast,.btn,.choice,.seg button{transition:none}
+  .c,.m,.lbl,.bar i,.toast,.btn,.choice,.seg button,.reset{transition:none}
 }
 </style>
 <style>
@@ -215,6 +220,7 @@ input{-webkit-user-select:text;user-select:text}
       <div class="meter">
         <span class="tries" id="tries" hidden aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="count" id="count" hidden></span>
+        <button type="button" class="reset" id="btn-reset" hidden>Reset</button>
       </div>
     </div>
     <h1 class="q-main" id="qmain" aria-live="polite">Loading the map</h1>
@@ -599,14 +605,46 @@ function setScope(){
   state.pool=state.region==='World'?QUIZ.slice():QUIZ.filter(id=>meta[id].r===state.region);
   poolSet=new Set(state.pool);
 }
-function startRound(ids){
-  clearTimeout(state.timer);
-  state.round=ids&&ids.length?ids.slice():state.pool.slice();
-  state.queue=shuffle(state.round.slice());
-  state.status={}; state.missed=new Set(); state.first=0;
-  if(state.round.length!==state.pool.length){
-    const inRound=new Set(state.round);
-    for(const id of state.pool) if(!inRound.has(id)) state.status[id]='ok';
+/* Each region + mode keeps its own round on this device, so leaving and coming back picks up where you were. */
+const roundKey=()=>'blank-atlas:round:'+state.region+'|'+state.mode;
+function saveRound(){
+  if(state.mode==='explore'||!(state.phase==='ask'||state.phase==='reveal'||state.phase==='done')) return;
+  const asking=state.phase==='ask'&&state.cur;
+  try{
+    localStorage.setItem(roundKey(),JSON.stringify({
+      v:1, round:state.round, queue:asking?[state.cur,...state.queue]:state.queue,
+      status:state.status, missed:[...state.missed], first:state.first, tries:asking?state.tries:0
+    }));
+  }catch(e){}
+}
+function loadRound(){
+  let r=null;
+  try{r=JSON.parse(localStorage.getItem(roundKey())||'null');}catch(e){return null;}
+  if(!r||r.v!==1||!Array.isArray(r.round)||!Array.isArray(r.queue)||!Array.isArray(r.missed)||!r.status||typeof r.status!=='object') return null;
+  const ok=id=>poolSet.has(id);
+  if(!r.round.length||!r.round.every(ok)||!r.queue.every(ok)||!r.missed.every(ok)) return null;
+  const inRound=new Set(r.round), status={};
+  for(const id of Object.keys(r.status)) if(ok(id)&&(r.status[id]==='ok'||r.status[id]==='rev')) status[id]=r.status[id];
+  /* every country in the round must be either answered or still queued */
+  const queued=new Set(r.queue);
+  if(!r.queue.every(id=>inRound.has(id)&&!status[id])||!r.round.every(id=>status[id]||queued.has(id))) return null;
+  return {round:r.round,queue:r.queue,status,missed:r.missed,first:Math.max(0,Math.min(r.round.length,r.first|0)),tries:Math.max(0,Math.min(MAX_TRIES-1,r.tries|0))};
+}
+function clearRound(){try{localStorage.removeItem(roundKey());}catch(e){}}
+function enterRound(){startRound(null,state.mode==='explore'?null:loadRound());}
+function startRound(ids,saved){
+  clearTimeout(state.timer); disarmReset();
+  if(saved){
+    state.round=saved.round.slice(); state.queue=saved.queue.slice();
+    state.status=saved.status; state.missed=new Set(saved.missed); state.first=saved.first;
+  }else{
+    state.round=ids&&ids.length?ids.slice():state.pool.slice();
+    state.queue=shuffle(state.round.slice());
+    state.status={}; state.missed=new Set(); state.first=0;
+    if(state.round.length!==state.pool.length){
+      const inRound=new Set(state.round);
+      for(const id of state.pool) if(!inRound.has(id)) state.status[id]='ok';
+    }
   }
   state.cur=null; state.shown=null; state.selected=null; state.phase='idle'; state.waiting=false; setMsg('');
   $('summary').hidden=true; hideToast(); $('tip').hidden=true;
@@ -619,6 +657,23 @@ function startRound(ids){
     return;
   }
   next();
+  if(saved&&state.phase==='ask'){
+    const begun=state.missed.size>0||state.round.some(id=>state.status[id])||saved.tries>0;
+    state.tries=saved.tries;
+    if(begun) setMsg('Picked up where you left off.');
+    render();
+  }
+}
+let resetTimer=null;
+function disarmReset(){
+  clearTimeout(resetTimer);
+  const b=$('btn-reset'); b.classList.remove('armed'); b.textContent='Reset';
+}
+function onReset(){
+  const b=$('btn-reset');
+  if(b.classList.contains('armed')){clearRound(); startRound(); return;}
+  b.classList.add('armed'); b.textContent='Confirm reset';
+  resetTimer=setTimeout(disarmReset,3500);
 }
 function next(){
   clearTimeout(state.timer);
@@ -780,7 +835,7 @@ function render(){
     eyebrow='Find on the map'; main=cur?meta[cur].n:'';
     if(!sub) sub=done===0&&state.tries===0?(coarse?'Tap it on the map. Pinch to zoom in on small ones.':'Click it on the map. Scroll to zoom in on small ones.'):'';
   }else{
-    eyebrow=m==='name'?'Name the highlighted country':'Type the highlighted country';
+    eyebrow=m==='name'?'Name this country':'Type this country';
     main=ph==='reveal'&&cur?meta[cur].n:'Which country is this?';
     if(!sub&&m==='type') sub='Small spelling slips are fine.';
     if(!sub&&m==='name'&&done===0&&!coarse) sub='Pick one, or press 1 to 4.';
@@ -797,6 +852,8 @@ function render(){
   $('count').hidden=!quiz; $('count').textContent=done+' / '+total;
   $('bar-fill').style.width=(quiz&&total?done/total*100:0)+'%';
   $('legend').hidden=!quiz;
+  $('btn-reset').hidden=!(quiz&&live);
+  $('btn-reset').disabled=done===0&&state.missed.size===0&&state.tries===0&&total===state.pool.length;
   $('tries').hidden=!((m==='find'||m==='type')&&live);
   [...$('tries').children].forEach((d,i)=>d.classList.toggle('used',i<state.tries));
   $('choices').hidden=!(m==='name'&&live);
@@ -806,6 +863,7 @@ function render(){
   $('btn-skip').textContent=m==='find'?'Show me':m==='name'?'Not sure':'Show answer';
   $('btn-next').hidden=!(ph==='reveal'&&state.waiting&&m!=='type');
   for(const b of $('modes').children) b.setAttribute('aria-pressed',String(b.dataset.mode===m));
+  saveRound();
 }
 
 /* ---------- wiring ---------- */
@@ -818,11 +876,11 @@ for(const name of Object.keys(REGIONS)){
 regionSel.value=state.region;
 function savePrefs(){const p=store.get(); p.region=state.region; p.mode=state.mode; store.set(p);}
 regionSel.addEventListener('change',()=>{
-  state.region=regionSel.value; savePrefs(); setScope(); state.flew=false; state.back=null; redraw(true); startRound();
+  state.region=regionSel.value; savePrefs(); setScope(); state.flew=false; state.back=null; redraw(true); enterRound();
 });
 $('modes').addEventListener('click',e=>{
   const b=e.target.closest('button[data-mode]'); if(!b||b.dataset.mode===state.mode) return;
-  state.mode=b.dataset.mode; savePrefs(); startRound();
+  state.mode=b.dataset.mode; savePrefs(); enterRound();
 });
 svg.on('click',e=>{
   const t=e.target.closest('[data-id]'), r=wrap.getBoundingClientRect();
@@ -833,6 +891,7 @@ svg.on('click',e=>{
 $('choices').addEventListener('click',e=>{const b=e.target.closest('.choice'); if(b&&!b.disabled) choose(b.dataset.id);});
 $('typer').addEventListener('submit',e=>{e.preventDefault(); submitGuess();});
 $('btn-skip').addEventListener('click',giveUp);
+$('btn-reset').addEventListener('click',onReset);
 $('btn-next').addEventListener('click',()=>{if(state.phase==='reveal') next();});
 $('sum-again').addEventListener('click',()=>startRound());
 $('sum-drill').addEventListener('click',()=>startRound(state.lastMissed));
@@ -875,7 +934,7 @@ if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{measureL
 setScope();
 render();
 redraw();
-startRound();
+enterRound();
 })();
 </script>
 <script>

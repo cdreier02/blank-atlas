@@ -13,7 +13,11 @@ and fills in with colour and printed names as you answer.
 - **Type** – a country is highlighted and you type its name (small spelling slips are fine).
 
 Pick the whole world or one of six regions. Anything you miss comes back later in the
-round, and the round ends with a list of the ones to drill again. The list is the 193 UN
+round, and the round ends with a list of the ones to drill again.
+
+Progress is saved on the device: every region and mode keeps its own round, so switching
+away, or closing the app, picks up where you left off. **Reset** (next to the counter,
+tap twice) starts that round over. The list is the 193 UN
 members plus Vatican City, Palestine, Kosovo and Taiwan.
 
 ## Install on a phone
@@ -21,8 +25,8 @@ members plus Vatican City, Palestine, Kosovo and Taiwan.
 - **iPhone:** open the live link in Safari → Share → **Add to Home Screen**.
 - **Android:** open it in Chrome → menu → **Install app** (or **Add to Home screen**).
 
-It then opens full screen from its own icon and works offline. Best scores are kept on
-the device (`localStorage`).
+It then opens full screen from its own icon and works offline. Progress and best scores
+are kept on the device (`localStorage`); nothing is sent anywhere.
 
 ## How it is built
 
