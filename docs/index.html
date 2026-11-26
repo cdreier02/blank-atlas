@@ -22,7 +22,7 @@
    The map starts as a blank outline worksheet and fills in with wall-map tints and printed labels as countries are answered. */
 :root{
   --bg:#eef2f5; --surface:#fbfcfd; --ink:#13283c; --ink-2:#52677b; --line:#cfd9e2; --shadow:rgba(19,40,60,.16);
-  --map-bg:#e2eaef; --sea:#d5e4ec; --grat:#c3d6e0; --water-ink:#6f8fa3;
+  --map-bg:#e2eaef; --sea:#d5e4ec; --grat:#c3d6e0; --water-ink:#6f8fa3; --strait-ink:#44647b; --halo:rgba(251,250,246,.82);
   --land:#fbfaf6; --land-out:#dde4e6; --border:#7c90a2; --label:#1b2f43;
   --t0:#f0d67c; --t1:#a9d6a0; --t2:#c9b6e8; --t3:#f5bd8e; --t4:#f2a9bf;
   --accent:#1553c7; --on-accent:#ffffff; --good:#1c7f4a; --on-good:#ffffff; --bad:#c93a2b; --on-bad:#ffffff;
@@ -33,7 +33,7 @@
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#0e1822; --surface:#15222f; --ink:#e6edf3; --ink-2:#9bb0c2; --line:#2a3a4a; --shadow:rgba(0,0,0,.5);
-    --map-bg:#0a131b; --sea:#12283a; --grat:#1b3447; --water-ink:#5f8198;
+    --map-bg:#0a131b; --sea:#12283a; --grat:#1b3447; --water-ink:#5f8198; --strait-ink:#9dbdd2; --halo:rgba(14,26,38,.8);
     --land:#34424f; --land-out:#1d2a36; --border:#0c151e; --label:#08121b;
     --t0:#d0b250; --t1:#6bab66; --t2:#9a83cb; --t3:#d39154; --t4:#cf7794;
     --accent:#5aa2ff; --on-accent:#06182e; --good:#4cc38a; --on-good:#04200f; --bad:#ff6b5a; --on-bad:#2b0a05;
@@ -42,7 +42,7 @@
 }
 :root[data-theme="dark"]{
   --bg:#0e1822; --surface:#15222f; --ink:#e6edf3; --ink-2:#9bb0c2; --line:#2a3a4a; --shadow:rgba(0,0,0,.5);
-  --map-bg:#0a131b; --sea:#12283a; --grat:#1b3447; --water-ink:#5f8198;
+  --map-bg:#0a131b; --sea:#12283a; --grat:#1b3447; --water-ink:#5f8198; --strait-ink:#9dbdd2; --halo:rgba(14,26,38,.8);
   --land:#34424f; --land-out:#1d2a36; --border:#0c151e; --label:#08121b;
   --t0:#d0b250; --t1:#6bab66; --t2:#9a83cb; --t3:#d39154; --t4:#cf7794;
   --accent:#5aa2ff; --on-accent:#06182e; --good:#4cc38a; --on-good:#04200f; --bad:#ff6b5a; --on-bad:#2b0a05;
@@ -134,8 +134,10 @@ button{touch-action:manipulation}
 .chal[aria-checked="true"] i::after{transform:translateX(12px)}
 .sphere{fill:var(--sea);stroke:var(--grat);stroke-width:1;vector-effect:non-scaling-stroke}
 .grat{fill:none;stroke:var(--grat);stroke-width:.6;vector-effect:non-scaling-stroke;pointer-events:none}
-.water{font-family:var(--font-water);font-style:italic;fill:var(--water-ink);text-anchor:middle;pointer-events:none;letter-spacing:.04em}
+.water{font-family:var(--font-water);font-style:italic;fill:var(--water-ink);text-anchor:middle;pointer-events:none;letter-spacing:.04em;opacity:0;transition:opacity .25s ease}
+.water.on{opacity:1}
 .water.o{font-size:14px} .water.s{font-size:11px}
+.water.n{font-size:10.5px;fill:var(--strait-ink);paint-order:stroke;stroke:var(--halo);stroke-width:3px;stroke-linejoin:round}
 .c{fill:var(--land-out);stroke:var(--border);stroke-width:.6;stroke-linejoin:round;vector-effect:non-scaling-stroke;transition:fill .28s ease,fill-opacity .12s ease}
 .c.q{fill:var(--land)}
 .m{fill:var(--land);stroke:var(--ink);stroke-width:1.2;vector-effect:non-scaling-stroke;transition:fill .28s ease,fill-opacity .12s ease}
@@ -199,7 +201,7 @@ button{touch-action:manipulation}
 }
 @media (prefers-reduced-motion:reduce){
   .c.target,.m.target,.ping,.q-main.in,.summary,#shape-path.in{animation:none}
-  .c,.m,.lbl,.bar i,.toast,.btn,.choice,.seg button,.reset,#zoom-layer,#shape-layer,#shape-path,.solo #zoom-layer,.chal,.chal i,.chal i::after{transition:none}
+  .c,.m,.lbl,.water,.bar i,.toast,.btn,.choice,.seg button,.reset,#zoom-layer,#shape-layer,#shape-path,.solo #zoom-layer,.chal,.chal i,.chal i::after{transition:none}
 }
 </style>
 <style>
@@ -265,6 +267,7 @@ input{-webkit-user-select:text;user-select:text}
         <path class="grat" id="grat"></path>
         <g id="waters"></g>
         <g id="countries"></g>
+        <g id="straits"></g>
         <g id="labels"></g>
         <g id="markers"></g>
         <circle class="ping" id="ping" r="16" display="none"></circle>
@@ -340,13 +343,42 @@ const REGIONS={
   'South America':{center:[-60,-21],box:[-82,-56,-34,13]},
   'Oceania':{center:[162,-16],box:[112,-47,190,20]}
 };
+/* Water labels: [name, [lon,lat], kind, tier, room, hide-until]
+   kind  o = ocean, s = sea or gulf (drawn under the land, so coasts trim it), n = strait or narrow sea (drawn over the land)
+   tier  how far you must zoom in before it may appear (0 = always)
+   room  for seas: roughly how many degrees of open water the name has to fit into
+   hide-until  a country whose name the label gives away; in a quiz it stays hidden until that country is answered */
 const WATERS=[
-  ['Atlantic Ocean',[-38,31],'o'],['Atlantic Ocean',[-14,-24],'o'],['Pacific Ocean',[-138,14],'o'],['Pacific Ocean',[-120,-30],'o'],
-  ['Pacific Ocean',[165,28],'o'],['Indian Ocean',[78,-24],'o'],['Arctic Ocean',[-150,77],'o'],['Southern Ocean',[95,-51],'o'],
-  ['Mediterranean Sea',[18,34.6],'s'],['Caribbean Sea',[-76,14.8],'s'],['Arabian Sea',[63,15],'s'],['Bay of Bengal',[88.5,14.5],'s'],
-  ['Gulf of Guinea',[2.5,1.2],'s'],['Coral Sea',[155,-16],'s'],['Tasman Sea',[161,-38],'s'],['North Sea',[3,56.5],'s'],
-  ['Black Sea',[34.5,43.3],'s'],['Gulf of Mexico',[-90,25],'s'],['Hudson Bay',[-85.5,60],'s'],['Norwegian Sea',[3,67.5],'s']
-].map(([n,p,k])=>({n,p,k,x:0,y:0}));
+  ['Atlantic Ocean',[-40,33],'o',0],['Atlantic Ocean',[-14,-24],'o',0],['Pacific Ocean',[-138,14],'o',0],['Pacific Ocean',[-120,-30],'o',0],
+  ['Pacific Ocean',[165,28],'o',0],['Indian Ocean',[78,-24],'o',0],['Arctic Ocean',[-150,77],'o',0],['Southern Ocean',[95,-51],'o',0],
+  ['Atlantic Ocean',[-30,6],'o',0],['Atlantic Ocean',[-30,52],'o',0],['Atlantic Ocean',[-17,45],'o',0],['Atlantic Ocean',[-62,31],'o',0],['Atlantic Ocean',[-32,-42],'o',0],
+  ['Pacific Ocean',[-150,40],'o',0],['Pacific Ocean',[-135,38],'o',0],['Pacific Ocean',[-100,-8],'o',0],['Pacific Ocean',[-160,-14],'o',0],['Pacific Ocean',[-178,-30],'o',0],['Pacific Ocean',[-92,-28],'o',0],
+  ['Indian Ocean',[66,-12],'o',0],['Indian Ocean',[50,-30],'o',0],['Indian Ocean',[100,-22],'o',0],['Indian Ocean',[82,-4],'o',0],
+  ['Arctic Ocean',[30,82],'o',0],['Southern Ocean',[-20,-54],'o',0],['Southern Ocean',[-120,-54],'o',0],
+  ['Mediterranean Sea',[18,34.6],'s',1,18],['Caribbean Sea',[-76,14.8],'s',1,14],['Gulf of Mexico',[-90,25],'s',1,10,'MEX'],['Hudson Bay',[-85.5,60],'s',1,6],
+  ['Arabian Sea',[64,15],'s',1,14],['Bay of Bengal',[88.5,14.5],'s',1,10],['South China Sea',[114.5,13],'s',1,8,'CHN'],['Philippine Sea',[132,18],'s',1,14,'PHL'],
+  ['Coral Sea',[155,-16],'s',1,12],['Tasman Sea',[161,-38],'s',1,14],['Bering Sea',[178,57.5],'s',1,10],['Sea of Okhotsk',[149,54],'s',1,8],
+  ['Norwegian Sea',[3,67.5],'s',1,10,'NOR'],['Barents Sea',[40,74],'s',1,12],['Gulf of Guinea',[2.5,1.2],'s',1,12],['Labrador Sea',[-54,58],'s',1,7],
+  ['North Sea',[3,56.5],'s',2,5],['Black Sea',[34.5,43.3],'s',2,7],['Bay of Biscay',[-4.5,45.3],'s',2,5],['Sea of Japan',[135,39.5],'s',2,6,'JPN'],
+  ['East China Sea',[125,29],'s',2,6,'CHN'],['Yellow Sea',[123,35.5],'s',2,4],['Andaman Sea',[96,11],'s',2,4.5],['Java Sea',[111.5,-5],'s',2,7],
+  ['Timor Sea',[127,-12.5],'s',2,5,'TLS'],['Arafura Sea',[136,-9.5],'s',2,7],['Great Australian Bight',[131,-35],'s',2,12],['Mozambique Channel',[41.2,-18.5],'s',2,5,'MOZ'],
+  ['Greenland Sea',[-6,75.5],'s',2,8],['Kara Sea',[68,75],'s',2,8],['Laptev Sea',[125,76],'s',2,8],['East Siberian Sea',[163,73],'s',2,10],
+  ['Baffin Bay',[-68,73.5],'s',2,4],['Beaufort Sea',[-140,72.5],'s',2,8],['Gulf of Alaska',[-146,57],'s',2,10],['Davis Strait',[-58,66.5],'s',2,5],['Drake Passage',[-65,-58.5],'s',2,8],
+  ['Baltic Sea',[19.6,56.6],'n',2],['Caspian Sea',[50.6,41.8],'n',2],['Red Sea',[38,20.2],'n',2],['Persian Gulf',[51.6,26.9],'n',2],['Gulf of Aden',[48,12.6],'n',2],
+  ['Celtic Sea',[-8,50],'s',3,5],['Tyrrhenian Sea',[12.3,39.8],'s',3,4],['Ionian Sea',[18.6,37.6],'s',3,4],['Banda Sea',[127.5,-6],'s',3,6],['Celebes Sea',[122,3.5],'s',3,5],
+  ['Solomon Sea',[153.5,-8.5],'s',3,5,'SLB'],['Bismarck Sea',[147.5,-3.5],'s',3,5],
+  ['Strait of Gibraltar',[-5.6,35.95],'n',3],['English Channel',[-1.6,50.05],'n',3],['Irish Sea',[-4.8,53.7],'n',3,0,'IRL'],['Skagerrak',[9.4,58],'n',3],
+  ['Gulf of Bothnia',[20.2,62.3],'n',3],['Gulf of Finland',[26,59.85],'n',3,0,'FIN'],['White Sea',[38.5,65.6],'n',3],['Adriatic Sea',[15.6,42.9],'n',3],
+  ['Aegean Sea',[25,38.6],'n',3],['Bosphorus',[29.1,41.15],'n',3],['Sea of Azov',[36.6,46.1],'n',3],['Suez Canal',[32.4,30.5],'n',3],
+  ['Bab-el-Mandeb',[43.4,12.55],'n',3],['Strait of Hormuz',[56.4,26.6],'n',3],['Gulf of Oman',[59,24.6],'n',3,0,'OMN'],['Palk Strait',[79.7,9.7],'n',3],
+  ['Strait of Malacca',[100.3,3.6],'n',3],['Gulf of Thailand',[101.5,9.8],'n',3,0,'THA'],['Taiwan Strait',[119.6,24.4],'n',3,0,'TWN'],['Korea Strait',[129.2,34.4],'n',3,0,'KOR'],
+  ['Luzon Strait',[121.5,20.4],'n',3],['Makassar Strait',[118.2,-1.8],'n',3],['Torres Strait',[142.3,-10],'n',3],['Gulf of Carpentaria',[139,-14],'n',3],
+  ['Bass Strait',[146,-39.8],'n',3],['Cook Strait',[174.4,-41.3],'n',3],['Bering Strait',[-168.8,65.8],'n',3],['Denmark Strait',[-27,66.6],'n',3],
+  ['Gulf of St. Lawrence',[-61.8,48.2],'n',3],['Straits of Florida',[-80.8,24],'n',3],['Yucatán Channel',[-85.9,21.7],'n',3],['Windward Passage',[-73.9,19.9],'n',3],
+  ['Gulf of California',[-111,27.2],'n',3],['Panama Canal',[-79.8,9.15],'n',3,0,'PAN'],['Strait of Magellan',[-70.6,-53.4],'n',3],['Río de la Plata',[-56.8,-35.2],'n',3]
+].map(([n,p,k,t,m,h])=>({n,p,k,t,m:m||0,h:h||null,x:0,y:0,w:n.length*6,fs:11,vis:false,on:false,node:null}));
+WATERS.sort((a,b)=>a.t-b.t);
+const WATER_ZOOM=[0,4.2,9,22];   /* pixels per degree of latitude needed before each tier may show */
 const MODES=['explore','find','name','shape','type'];
 const HAS_SHAPES=QUIZ.some(id=>meta[id].sh);
 const MAX_TRIES=3;
@@ -428,8 +460,9 @@ const countryPaths=d3.select('#countries').selectAll('path').data(feats).join('p
   .attr('class',f=>'c k'+meta[f.id].c).attr('data-id',f=>f.id).style('--tint',f=>'var(--t'+meta[f.id].c+')');
 const markers=d3.select('#markers').selectAll('circle').data([...tiny]).join('circle')
   .attr('class',id=>'m k'+meta[id].c).attr('data-id',id=>id).style('--tint',id=>'var(--t'+meta[id].c+')');
-const waters=d3.select('#waters').selectAll('text').data(WATERS).join('text')
-  .attr('class',d=>'water '+d.k).text(d=>d.n);
+for(const w of WATERS){
+  w.node=d3.select(w.k==='n'?'#straits':'#waters').append('text').attr('class','water '+w.k).attr('dy','.32em').text(w.n).node();
+}
 const labels=QUIZ.map(id=>{
   const side=tiny.has(id);
   const node=d3.select('#labels').append('text').attr('class','lbl'+(side?' side':'')).text(meta[id].n).node();
@@ -441,6 +474,12 @@ function measureLabels(){
     const ctx=document.createElement('canvas').getContext('2d');
     ctx.font='600 10px Figtree, "Segoe UI", system-ui, sans-serif';
     for(const L of labels){const t=meta[L.id].n.toUpperCase(); L.w=ctx.measureText(t).width+t.length*.7;}
+    const small=mq('(max-width: 640px)');
+    for(const w of WATERS){
+      w.fs=w.k==='o'?(small?11:14):w.k==='s'?(small?10:11):10.5;
+      ctx.font='italic 400 '+w.fs+'px Newsreader, Georgia, "Times New Roman", serif';
+      w.w=ctx.measureText(w.n).width+w.n.length*w.fs*.04;
+    }
   }catch(e){}
 }
 measureLabels();
@@ -501,11 +540,12 @@ function redraw(reset){
     this.setAttribute('cx',g.x); this.setAttribute('cy',g.y);
   });
   syncMarkers();
-  waters.each(function(d){
-    const xy=proj(d.p), ok=xy&&visible(d.p)&&(d.k==='o'||!!r.center);
-    if(xy){d.x=xy[0];d.y=xy[1];}
-    this.setAttribute('display',ok?'inline':'none');
-  });
+  for(const w of WATERS){
+    const xy=proj(w.p);
+    w.vis=!!xy&&isFinite(xy[0])&&isFinite(xy[1])&&visible(w.p);
+    if(w.vis){w.x=xy[0]; w.y=xy[1];}
+  }
+  measureLabels();
   const slack=r.center?.75:0;
   zoom.extent([[0,0],[W,H]]).translateExtent([[-W*slack,-H*slack],[W*(1+slack),H*(1+slack)]]);
   pending=null;
@@ -560,11 +600,38 @@ function updateLabels(){
     if(on){const g=G[L.id]; L.node.setAttribute('transform','translate('+g.x+','+g.y+') scale('+inv+')');}
     if(on!==L.on){L.node.classList.toggle('on',on); L.on=on;}
   }
+  updateWaters();
+}
+/* Water names appear in order of importance as you zoom in. One is shown only if it is zoomed far enough for its tier,
+   fits its stretch of water, and does not collide with a name already placed (or repeat an ocean name close by). */
+function updateWaters(){
+  const k=curT.k, inv=1/k, z=ppd*k, quiz=state.mode!=='explore', placed=[];
+  for(const w of WATERS){
+    let on=w.vis&&z>=WATER_ZOOM[w.t]&&(w.k!=='s'||z*w.m>=w.w)&&!(w.h&&quiz&&poolSet.has(w.h)&&!state.status[w.h]);
+    if(on){
+      const cx=curT.applyX(w.x), cy=curT.applyY(w.y), hw=w.w/2+5, hh=w.fs*.62+3;
+      if(cx<-hw||cx>W+hw||cy<-hh||cy>H+hh) on=false;
+      else{
+        for(const q of placed){
+          if((q.n===w.n&&Math.hypot(q.cx-cx,q.cy-cy)<340)||(Math.abs(q.cx-cx)<q.hw+hw&&Math.abs(q.cy-cy)<q.hh+hh)){on=false; break;}
+        }
+        if(on&&w.k==='n'){   /* names drawn over the land keep clear of country names */
+          for(const L of labels){
+            if(!L.on) continue;
+            const g=G[L.id], lx=curT.applyX(g.x)+(L.side?MR+5+L.w/2:0), ly=curT.applyY(g.y);
+            if(Math.abs(lx-cx)<L.w/2+hw&&Math.abs(ly-cy)<8+hh){on=false; break;}
+          }
+        }
+        if(on) placed.push({n:w.n,cx,cy,hw,hh});
+      }
+    }
+    if(on) w.node.setAttribute('transform','translate('+w.x+','+w.y+') scale('+inv+')');
+    if(on!==w.on){w.node.classList.toggle('on',on); w.on=on;}
+  }
 }
 function updateScaled(){
   const inv=1/curT.k;
   markers.attr('r',MR*inv);
-  waters.attr('transform',d=>'translate('+d.x+','+d.y+') scale('+inv+')');
   const pt='scale('+inv+') rotate(45)';
   for(const p of patterns) p.setAttribute('patternTransform',pt);
   ping.attr('r',16*inv);

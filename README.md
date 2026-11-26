@@ -16,6 +16,8 @@ and fills in with colour and printed names as you answer.
   outlines are just blobs at this map's detail.
 - **Type** – a country is highlighted and you type its name (small spelling slips are fine).
 
+Oceans, seas, gulfs and straits are named on the map, with more appearing as you zoom in.
+
 Pick the whole world or one of six regions. Anything you miss comes back later in the
 round, and the round ends with a list of the ones to drill again.
 
