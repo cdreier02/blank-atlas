@@ -11,8 +11,9 @@ and fills in with colour and printed names as you answer.
 - **Find** – you get a name and tap the country, with three tries.
 - **Name** – a country is highlighted and you pick from four nearby options.
 - **Shape** – only the country's outline, with no map around it; pick from four options.
-  Microstates and small atolls are left out here, since their outlines are just blobs at
-  this map's detail.
+  Switch on **Challenge** (top corner of the map) to type the name instead; it keeps its
+  own round and best score. Microstates and small atolls are left out here, since their
+  outlines are just blobs at this map's detail.
 - **Type** – a country is highlighted and you type its name (small spelling slips are fine).
 
 Pick the whole world or one of six regions. Anything you miss comes back later in the

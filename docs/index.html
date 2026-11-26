@@ -56,7 +56,7 @@ button,select,input{font:inherit;color:inherit}
 button{touch-action:manipulation}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
-.app{height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.app{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
 .gutter{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 
 /* header */
@@ -106,7 +106,7 @@ button{touch-action:manipulation}
 .choice.right{opacity:1;border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good);color:var(--good)}
 .choice.wrong{opacity:1;border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad);color:var(--bad)}
 .typer{display:flex;gap:8px;max-width:640px;margin-top:4px}
-.typer input{flex:1 1 auto;min-width:0;height:44px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 12px;font-size:1rem}
+.typer input{flex:1 1 0;width:0;min-width:0;height:44px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 12px;font-size:1rem}
 .typer input:focus-visible{outline-offset:0}
 .typer .btn{min-width:84px}
 .bar{height:4px;margin-top:8px;background:var(--line);margin-inline:calc(-1 * max(16px,env(safe-area-inset-left,0px))) calc(-1 * max(16px,env(safe-area-inset-right,0px)))}
@@ -126,6 +126,12 @@ button{touch-action:manipulation}
 .solo #shape-layer{opacity:1}
 .solo #map,.solo #map:active{cursor:default}
 .map-wrap.solo .legend,.map-wrap.solo .zoomer{display:none}
+.chal{position:absolute;top:12px;right:max(12px,env(safe-area-inset-right,0px));display:flex;align-items:center;gap:8px;height:34px;padding:0 13px 0 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink-2);font-size:.85rem;font-weight:600;white-space:nowrap;cursor:pointer;box-shadow:0 2px 8px var(--shadow);transition:border-color .15s ease,color .15s ease}
+.chal i{position:relative;flex:none;width:28px;height:16px;border-radius:999px;background:var(--line);transition:background-color .15s ease}
+.chal i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px var(--shadow);transition:transform .15s ease}
+.chal[aria-checked="true"]{color:var(--ink);border-color:var(--accent)}
+.chal[aria-checked="true"] i{background:var(--accent)}
+.chal[aria-checked="true"] i::after{transform:translateX(12px)}
 .sphere{fill:var(--sea);stroke:var(--grat);stroke-width:1;vector-effect:non-scaling-stroke}
 .grat{fill:none;stroke:var(--grat);stroke-width:.6;vector-effect:non-scaling-stroke;pointer-events:none}
 .water{font-family:var(--font-water);font-style:italic;fill:var(--water-ink);text-anchor:middle;pointer-events:none;letter-spacing:.04em}
@@ -193,7 +199,7 @@ button{touch-action:manipulation}
 }
 @media (prefers-reduced-motion:reduce){
   .c.target,.m.target,.ping,.q-main.in,.summary,#shape-path.in{animation:none}
-  .c,.m,.lbl,.bar i,.toast,.btn,.choice,.seg button,.reset,#zoom-layer,#shape-layer,#shape-path,.solo #zoom-layer{transition:none}
+  .c,.m,.lbl,.bar i,.toast,.btn,.choice,.seg button,.reset,#zoom-layer,#shape-layer,#shape-path,.solo #zoom-layer,.chal,.chal i,.chal i::after{transition:none}
 }
 </style>
 <style>
@@ -275,6 +281,7 @@ input{-webkit-user-select:text;user-select:text}
       <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
       <button type="button" id="zoom-reset" aria-label="Reset the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>
     </div>
+    <button type="button" class="chal" id="btn-challenge" role="switch" aria-checked="false" hidden><i aria-hidden="true"></i>Challenge: type it</button>
     <div class="toast" id="toast" role="status"></div>
     <div class="tip" id="tip" hidden></div>
     <div class="summary" id="summary" hidden>
@@ -341,7 +348,6 @@ const WATERS=[
   ['Black Sea',[34.5,43.3],'s'],['Gulf of Mexico',[-90,25],'s'],['Hudson Bay',[-85.5,60],'s'],['Norwegian Sea',[3,67.5],'s']
 ].map(([n,p,k])=>({n,p,k,x:0,y:0}));
 const MODES=['explore','find','name','shape','type'];
-const isPick=m=>m==='name'||m==='shape';   /* answered by choosing one of four */
 const HAS_SHAPES=QUIZ.some(id=>meta[id].sh);
 const MAX_TRIES=3;
 const mq=q=>!!(window.matchMedia&&matchMedia(q).matches);
@@ -392,10 +398,14 @@ const state={
   region:REGIONS[prefs.region]?prefs.region:'World',
   mode:MODES.includes(prefs.mode)&&(prefs.mode!=='shape'||HAS_SHAPES)?prefs.mode:'find',
   pool:[],round:[],queue:[],status:{},missed:new Set(),lastMissed:[],
+  challenge:!!prefs.challenge,   /* Shape mode only: type the name instead of picking from four */
   cur:null,tries:0,phase:'idle',first:0,shown:null,selected:null,back:null,
   msg:'',msgKind:'',waiting:false,flew:false,timer:null,choiceIds:[]
 };
 let poolSet=new Set();
+const typing=()=>state.mode==='type'||(state.mode==='shape'&&state.challenge);    /* answered by typing */
+const picking=()=>state.mode==='name'||(state.mode==='shape'&&!state.challenge);  /* answered by choosing one of four */
+const modeKey=()=>state.mode+(state.mode==='shape'&&state.challenge?'+type':''); /* the challenge keeps its own round and best score */
 
 /* ---------- map ---------- */
 const svg=d3.select('#map'), layer=d3.select('#zoom-layer');
@@ -519,8 +529,9 @@ function drawShape(id,keep){
   const el=$('shape-path'); soloId=id;
   if(!id||!featById.get(id)){el.removeAttribute('d'); return;}
   const g=shapeOf(id), c=meta[id].sc||meta[id].p, vh=viewHeight();
-  const pad=Math.max(22,Math.min(W,vh)*.1), bw=Math.min(W-2*pad,720), bh=Math.min(vh-2*pad,540);
-  const x0=(W-bw)/2, y0=(vh-bh)/2;
+  const pad=Math.max(22,Math.min(W,vh)*.1), top=Math.max(pad,54);   /* the Challenge switch sits in the top corner */
+  const bw=Math.min(W-2*pad,720), bh=Math.max(40,Math.min(vh-top-pad,540));
+  const x0=(W-bw)/2, y0=top+(vh-top-pad-bh)/2;
   const p=d3.geoAzimuthalEqualArea().rotate([-c[0],-c[1]]).precision(.2).fitExtent([[x0,y0],[x0+bw,y0+bh]],g);
   el.setAttribute('d',d3.geoPath(p)(g));
   el.style.setProperty('--tint','var(--t'+meta[id].c+')');
@@ -656,7 +667,7 @@ function setScope(){
   poolSet=new Set(state.pool);
 }
 /* Each region + mode keeps its own round on this device, so leaving and coming back picks up where you were. */
-const roundKey=()=>'blank-atlas:round:'+state.region+'|'+state.mode;
+const roundKey=()=>'blank-atlas:round:'+state.region+'|'+modeKey();
 function saveRound(){
   if(state.mode==='explore'||!(state.phase==='ask'||state.phase==='reveal'||state.phase==='done')) return;
   const asking=state.phase==='ask'&&state.cur;
@@ -731,7 +742,7 @@ function next(){
   show(null);
   if(!state.queue.length){finish(); return;}
   state.cur=state.queue.shift(); state.tries=0; state.phase='ask'; state.waiting=false; setMsg('');
-  if(isPick(state.mode)) buildChoices();
+  if(picking()) buildChoices();
   render();
   syncSize();
   if(state.mode==='find'){
@@ -742,7 +753,7 @@ function next(){
   }else{
     show(state.cur); flyTo(state.cur); state.flew=true;
   }
-  if(state.mode==='type'){const g=$('guess'); g.value=''; g.focus({preventScroll:true});}
+  if(typing()){const g=$('guess'); g.value=''; g.focus({preventScroll:true});}
 }
 function settle(correct,wrongName){
   const id=state.cur, clean=correct&&state.tries===0;
@@ -760,6 +771,7 @@ function settle(correct,wrongName){
     state.queue.splice(Math.min(state.queue.length,4+Math.floor(Math.random()*3)),0,id);
     show(id);
     if(correct){
+      if(state.mode==='shape') $('shape-path').classList.add('won');
       setMsg('Got it on try '+(state.tries+1)+'. It comes round once more.','good'); state.waiting=false;
       state.timer=setTimeout(next,1300);
     }else{
@@ -770,7 +782,7 @@ function settle(correct,wrongName){
     }
   }
   render();
-  if(state.waiting&&state.mode!=='type') $('btn-next').focus({preventScroll:true});
+  if(state.waiting&&!typing()) $('btn-next').focus({preventScroll:true});
 }
 function finish(){
   state.phase='done'; state.cur=null; state.waiting=false; setMsg('');
@@ -778,7 +790,7 @@ function finish(){
   const full=total===state.pool.length;
   let bestNote='';
   if(full){
-    const key=state.region+'|'+state.mode, p=store.get(); p.best=p.best||{};
+    const key=state.region+'|'+modeKey(), p=store.get(); p.best=p.best||{};
     const old=p.best[key];
     if(old==null||pct>old){p.best[key]=pct; store.set(p); if(old!=null) bestNote=' A new best for this region and mode.';}
     else if(old>pct) bestNote=' Your best here is '+Math.round(old*100)+'%.';
@@ -842,13 +854,13 @@ function markChoices(picked){
   }
 }
 function choose(id){
-  if(!isPick(state.mode)||state.phase!=='ask') return;
+  if(!picking()||state.phase!=='ask') return;
   markChoices(id);
   if(id===state.cur) settle(true);
   else{state.tries=1; settle(false,meta[id].n);}
 }
 function submitGuess(){
-  if(state.mode!=='type') return;
+  if(!typing()) return;
   if(state.phase==='reveal'){next(); return;}
   if(state.phase!=='ask') return;
   const input=$('guess'), g=norm(input.value);
@@ -864,7 +876,7 @@ function submitGuess(){
 function giveUp(){
   if(state.phase!=='ask') return;
   state.tries=Math.max(state.tries,1);
-  if(isPick(state.mode)) markChoices(null);
+  if(picking()) markChoices(null);
   settle(false);
 }
 
@@ -886,16 +898,16 @@ function render(){
       sub='See its name, capital and position.';
     }
   }else if(ph==='done'){
-    eyebrow='Round complete'; main=state.region+' · '+m.charAt(0).toUpperCase()+m.slice(1); sub='Every country is filled in. Pan and zoom to look over the finished map.'; kind='';
+    eyebrow='Round complete'; main=state.region+' · '+m.charAt(0).toUpperCase()+m.slice(1)+(m==='shape'&&state.challenge?' challenge':''); sub='Every country is filled in. Pan and zoom to look over the finished map.'; kind='';
   }else if(m==='find'){
     eyebrow='Find on the map'; main=cur?meta[cur].n:'';
     if(!sub) sub=done===0&&state.tries===0?(coarse?'Tap it on the map. Pinch to zoom in on small ones.':'Click it on the map. Scroll to zoom in on small ones.'):'';
   }else{
-    eyebrow=m==='name'?'Name this country':m==='shape'?'Name this outline':'Type this country';
+    eyebrow=m==='name'?'Name this country':m==='shape'?(state.challenge?'Type this outline':'Name this outline'):'Type this country';
     main=ph==='reveal'&&cur?meta[cur].n:'Which country is this?';
     if(!sub&&m==='type') sub='Small spelling slips are fine.';
     if(!sub&&m==='name'&&done===0&&!coarse) sub='Pick one, or press 1 to 4.';
-    if(!sub&&m==='shape'&&done===0&&ph==='ask') sub='Only the outline this time, with no neighbours to go by.';
+    if(!sub&&m==='shape'&&done===0&&ph==='ask') sub=state.challenge?'Just the outline, no options. Spelling slips are fine.':'Only the outline this time, with no neighbours to go by.';
   }
   $('eyebrow').textContent=eyebrow;
   const mainEl=$('qmain');
@@ -911,14 +923,16 @@ function render(){
   $('legend').hidden=!quiz;
   $('btn-reset').hidden=!(quiz&&live);
   $('btn-reset').disabled=done===0&&state.missed.size===0&&state.tries===0&&total===state.pool.length;
-  $('tries').hidden=!((m==='find'||m==='type')&&live);
+  $('tries').hidden=!((m==='find'||typing())&&live);
   [...$('tries').children].forEach((d,i)=>d.classList.toggle('used',i<state.tries));
-  $('choices').hidden=!(isPick(m)&&live);
-  $('typer').hidden=!(m==='type'&&live);
+  $('choices').hidden=!(picking()&&live);
+  $('typer').hidden=!(typing()&&live);
   $('btn-check').textContent=ph==='reveal'?'Next':'Check';
   $('btn-skip').hidden=!(ph==='ask'&&quiz);
-  $('btn-skip').textContent=m==='find'?'Show me':isPick(m)?'Not sure':'Show answer';
-  $('btn-next').hidden=!(ph==='reveal'&&state.waiting&&m!=='type');
+  $('btn-skip').textContent=m==='find'?'Show me':picking()?'Not sure':'Show answer';
+  $('btn-next').hidden=!(ph==='reveal'&&state.waiting&&!typing());
+  $('btn-challenge').hidden=!(m==='shape'&&ph!=='done');
+  $('btn-challenge').setAttribute('aria-checked',String(state.challenge));
   for(const b of $('modes').children) b.setAttribute('aria-pressed',String(b.dataset.mode===m));
   saveRound();
 }
@@ -934,7 +948,7 @@ function labelRegions(){
 labelRegions();
 regionSel.value=state.region;
 $('mode-shape').hidden=!HAS_SHAPES;
-function savePrefs(){const p=store.get(); p.region=state.region; p.mode=state.mode; store.set(p);}
+function savePrefs(){const p=store.get(); p.region=state.region; p.mode=state.mode; p.challenge=state.challenge; store.set(p);}
 regionSel.addEventListener('change',()=>{
   state.region=regionSel.value; savePrefs(); setScope(); state.flew=false; state.back=null; redraw(true); enterRound();
 });
@@ -952,6 +966,7 @@ $('choices').addEventListener('click',e=>{const b=e.target.closest('.choice'); i
 $('typer').addEventListener('submit',e=>{e.preventDefault(); submitGuess();});
 $('btn-skip').addEventListener('click',giveUp);
 $('btn-reset').addEventListener('click',onReset);
+$('btn-challenge').addEventListener('click',()=>{state.challenge=!state.challenge; savePrefs(); enterRound();});
 $('btn-next').addEventListener('click',()=>{if(state.phase==='reveal') next();});
 $('sum-again').addEventListener('click',()=>startRound());
 $('sum-drill').addEventListener('click',()=>startRound(state.lastMissed));
@@ -962,7 +977,7 @@ document.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||e.repeat) return;
   const tag=document.activeElement&&document.activeElement.tagName||'';
   const inField=/^(INPUT|SELECT|TEXTAREA)$/.test(tag);
-  if(isPick(state.mode)&&state.phase==='ask'&&!inField&&e.key>='1'&&e.key<='4'){
+  if(picking()&&state.phase==='ask'&&!inField&&e.key>='1'&&e.key<='4'){
     const id=state.choiceIds[+e.key-1]; if(id){e.preventDefault(); choose(id);}
   }else if(e.key==='Enter'&&state.phase==='reveal'&&!inField&&tag!=='BUTTON'){
     e.preventDefault(); next();
@@ -984,6 +999,7 @@ function refit(){
   const moved=syncSize(), vh=viewHeight();
   if(!moved&&vh===lastVH) return;
   lastVH=vh;
+  if(soloId&&!moved) drawShape(soloId,true);
   if(state.flew&&state.shown&&state.mode!=='find') flyTo(state.shown,moved);
 }
 let resizeTimer=null;
