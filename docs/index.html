@@ -61,6 +61,8 @@ button{touch-action:manipulation}
 
 /* header */
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-block:10px;background:var(--surface);border-bottom:1px solid var(--line)}
+.update{order:9;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 6px 6px 12px;border:1px solid var(--accent);border-radius:10px;background:color-mix(in srgb,var(--accent) 9%,var(--surface));font-weight:600}
+.update .btn{padding:5px 14px}
 .brand{display:flex;align-items:center;gap:8px;margin:0;font-family:var(--font-display);font-weight:700;font-size:1.15rem;letter-spacing:-.01em;white-space:nowrap}
 .brand svg{width:22px;height:22px;flex:none}
 .brand svg *{fill:none;stroke:var(--accent);stroke-width:1.6}
@@ -232,6 +234,10 @@ input{-webkit-user-select:text;user-select:text}
         <button type="button" id="mode-shape" data-mode="shape" aria-pressed="false">Shape</button>
         <button type="button" id="mode-type" data-mode="type" aria-pressed="false">Type</button>
       </div>
+    </div>
+    <div class="update" id="update" role="status" hidden>
+      <span>A new version is ready.</span>
+      <button type="button" class="btn primary" id="btn-update">Update</button>
     </div>
   </header>
 
@@ -1118,8 +1124,27 @@ enterRound();
 })();
 </script>
 <script>
+/* Updates: the service worker checks for a new version each time the app is opened or brought back to the front.
+   If it finds one before you have touched anything, the app simply reloads into it. Otherwise it offers a button. */
 if('serviceWorker' in navigator){
-  window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});
+  (function(){
+    var sw=navigator.serviceWorker, touched=false, opened=Date.now(), lastAsk=Date.now();
+    ['pointerdown','keydown'].forEach(function(t){window.addEventListener(t,function(){touched=true;},{capture:true,passive:true});});
+    function recently(){try{return Date.now()-(+sessionStorage.getItem('ba-reloaded')||0)<20000;}catch(e){return false;}}
+    function reload(){try{sessionStorage.setItem('ba-reloaded',String(Date.now()));}catch(e){} location.reload();}
+    sw.addEventListener('message',function(e){
+      if(!e.data||e.data.type!=='updated') return;
+      if(!touched&&Date.now()-opened<10000&&!recently()) reload();
+      else document.getElementById('update').hidden=false;
+    });
+    document.getElementById('btn-update').addEventListener('click',reload);
+    document.addEventListener('visibilitychange',function(){
+      if(document.visibilityState!=='visible'||Date.now()-lastAsk<60000) return;
+      lastAsk=Date.now(); touched=true;   /* coming back mid-session: offer the button rather than reload under you */
+      if(sw.controller) sw.controller.postMessage({type:'check'});
+    });
+    window.addEventListener('load',function(){sw.register('sw.js').catch(function(){});});
+  })();
 }
 </script>
 </body>

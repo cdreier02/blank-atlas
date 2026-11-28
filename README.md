@@ -42,7 +42,7 @@ Plain static files in `docs/`, no build step:
 | --- | --- |
 | `docs/index.html` | The whole app: markup, styles and script. |
 | `docs/atlas-data.js` | Country shapes (TopoJSON) plus names, capitals, regions and label points. |
-| `docs/sw.js` | Service worker. Caches everything on first visit and refreshes in the background, so a deploy shows up on the next launch. Bump `VERSION` only if its `ASSETS` list changes. |
+| `docs/sw.js` | Service worker. Caches everything on first visit. Each time the app is opened or brought back to the front it checks the server; if any file changed, all are refreshed together and the app reloads (or offers an Update button if you are mid-session). Bump `VERSION` only if its `ASSETS` list changes. |
 | `docs/manifest.webmanifest`, icons | Home-screen name, colours and icons. |
 | `docs/vendor/` | d3 7.9.0 and topojson-client, kept locally so the app runs offline. |
 
