@@ -151,6 +151,7 @@ button{touch-action:manipulation}
 .c.target,.m.target{fill:var(--accent);animation:pulse 1.3s ease-in-out infinite}
 .m.target{stroke:var(--accent)}
 .c.wrong,.m.wrong{fill:var(--bad);transition:none}
+.c.yes,.m.yes{fill:var(--good);transition:none}   /* Find challenge: a right answer flashes, then the map goes blank again */
 .pick .c.q,.pick .mk{cursor:pointer}
 @media (hover:hover){ .pick .c.q:hover{fill-opacity:.78} .pick .mk:hover .m{stroke-width:2.6} }
 .lbl{font:600 10px var(--font-ui);letter-spacing:.07em;text-transform:uppercase;fill:var(--label);text-anchor:middle;dominant-baseline:central;pointer-events:none;opacity:0;transition:opacity .25s ease}
@@ -291,7 +292,7 @@ input{-webkit-user-select:text;user-select:text}
       <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
       <button type="button" id="zoom-reset" aria-label="Reset the view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>
     </div>
-    <button type="button" class="chal" id="btn-challenge" role="switch" aria-checked="false" hidden><i aria-hidden="true"></i>Challenge: type it</button>
+    <button type="button" class="chal" id="btn-challenge" role="switch" aria-checked="false" hidden><i aria-hidden="true"></i><span id="chal-text">Challenge: type it</span></button>
     <div class="toast" id="toast" role="status"></div>
     <div class="tip" id="tip" hidden></div>
     <div class="summary" id="summary" hidden>
@@ -438,14 +439,18 @@ const state={
   region:REGIONS[prefs.region]?prefs.region:'World',
   mode:MODES.includes(prefs.mode)&&(prefs.mode!=='shape'||HAS_SHAPES)?prefs.mode:'find',
   pool:[],round:[],queue:[],status:{},missed:new Set(),lastMissed:[],
-  challenge:!!prefs.challenge,   /* Shape mode only: type the name instead of picking from four */
+  challenge:!!prefs.challenge,   /* Shape mode: type the name instead of picking from four */
+  challengeFind:!!prefs.challengeFind,   /* Find mode: right answers do not stay filled in */
   cur:null,tries:0,phase:'idle',first:0,shown:null,selected:null,back:null,
   msg:'',msgKind:'',waiting:false,flew:false,timer:null,choiceIds:[]
 };
 let poolSet=new Set();
 const typing=()=>state.mode==='type'||(state.mode==='shape'&&state.challenge);    /* answered by typing */
 const picking=()=>state.mode==='name'||(state.mode==='shape'&&!state.challenge);  /* answered by choosing one of four */
-const modeKey=()=>state.mode+(state.mode==='shape'&&state.challenge?'+type':''); /* the challenge keeps its own round and best score */
+const challengeOn=()=>state.mode==='shape'?state.challenge:state.mode==='find'?state.challengeFind:false;
+const modeKey=()=>state.mode+(state.mode==='shape'&&state.challenge?'+type':state.mode==='find'&&state.challengeFind?'+blank':''); /* a challenge keeps its own round and best score */
+/* Find challenge: the map stays blank while the round is on, so a country you have already found can still be picked by mistake */
+const staysBlank=()=>state.mode==='find'&&state.challengeFind&&state.phase!=='done';
 
 /* ---------- map ---------- */
 const svg=d3.select('#map'), layer=d3.select('#zoom-layer');
@@ -634,9 +639,9 @@ function labelFits(L,k){
   return d>=11&&L.w<=Math.min(g.bw*k*.9,d*1.8);
 }
 function updateLabels(){
-  const k=curT.k, inv=1/k, explore=state.mode==='explore';
+  const k=curT.k, inv=1/k, explore=state.mode==='explore', hide=staysBlank();
   for(const L of labels){
-    const on=!explore&&poolSet.has(L.id)&&!!state.status[L.id]&&labelFits(L,k);
+    const on=!explore&&!hide&&poolSet.has(L.id)&&!!state.status[L.id]&&labelFits(L,k);
     if(on){
       const g=G[L.id]; L.node.setAttribute('transform','translate('+g.x+','+g.y+') scale('+inv+')');
       if(L.side) L.node.setAttribute('x',(markerOf.get(L.id).r+5).toFixed(1));
@@ -648,9 +653,9 @@ function updateLabels(){
 /* Water names appear in order of importance as you zoom in. One is shown only if it is zoomed far enough for its tier,
    fits its stretch of water, and does not collide with a name already placed (or repeat an ocean name close by). */
 function updateWaters(){
-  const k=curT.k, inv=1/k, z=ppd*k, quiz=state.mode!=='explore', placed=[];
+  const k=curT.k, inv=1/k, z=ppd*k, quiz=state.mode!=='explore', hide=staysBlank(), placed=[];
   for(const w of WATERS){
-    let on=w.vis&&z>=WATER_ZOOM[w.t]&&(w.k!=='s'||z*w.m>=w.w)&&!(w.h&&quiz&&poolSet.has(w.h)&&!state.status[w.h]);
+    let on=w.vis&&z>=WATER_ZOOM[w.t]&&(w.k!=='s'||z*w.m>=w.w)&&!(w.h&&quiz&&poolSet.has(w.h)&&(!state.status[w.h]||hide));
     if(on){
       const cx=curT.applyX(w.x), cy=curT.applyY(w.y), hw=w.w/2+5, hh=w.fs*.62+3;
       if(cx<-hw||cx>W+hw||cy<-hh||cy>H+hh||(w.k==='o'&&(cx<hw-4||cx>W-hw+4))) on=false;
@@ -723,12 +728,12 @@ function resetView(instant){state.flew=false; moveTo(d3.zoomIdentity,instant);}
 
 function paint(id){
   const nodes=els.get(id); if(!nodes) return;
-  const inPool=poolSet.has(id), st=state.status[id], explore=state.mode==='explore';
+  const inPool=poolSet.has(id), st=state.status[id], explore=state.mode==='explore', hide=staysBlank();
   for(const n of nodes){
     const cl=n.classList;
     cl.toggle('q',inPool);
-    cl.toggle('lit',inPool&&(explore||st==='ok'));
-    cl.toggle('rev',inPool&&!explore&&st==='rev');
+    cl.toggle('lit',inPool&&(explore||(st==='ok'&&!hide)));
+    cl.toggle('rev',inPool&&!explore&&st==='rev'&&!hide);
     cl.toggle('target',id===state.shown);
     cl.toggle('sel',id===state.selected);
   }
@@ -741,10 +746,10 @@ function show(id){
   if(id){paint(id); raise(id);}
   placePing();
 }
-function flash(id){
-  const nodes=els.get(id)||[];
-  nodes.forEach(n=>n.classList.add('wrong'));
-  setTimeout(()=>nodes.forEach(n=>n.classList.remove('wrong')),450);
+function flash(id,cls,ms){
+  const nodes=els.get(id)||[], c=cls||'wrong';
+  nodes.forEach(n=>n.classList.add(c));
+  setTimeout(()=>nodes.forEach(n=>n.classList.remove(c)),ms||450);
 }
 
 /* ---------- feedback bits ---------- */
@@ -873,6 +878,7 @@ function settle(correct,wrongName){
     else{state.status[id]='ok'; state.first++;}
     setMsg(('Correct. '+capLine(id)).trim(),'good'); state.waiting=false;
     if(state.shown===id) show(null); else paint(id);
+    if(staysBlank()) flash(id,'yes',650);
     if(state.mode==='shape') $('shape-path').classList.add('won');
     updateLabels();
     state.timer=setTimeout(next,state.mode==='find'?750:1050);
@@ -916,6 +922,7 @@ function finish(){
   $('sum-drill').textContent=missed.length===1?'Drill it again':'Drill those '+missed.length+' again';
   $('summary').hidden=false;
   setSolo(false);
+  paintAll();   /* a challenge round reveals the whole coloured map at the end */
   render();
   syncSize(); resetView();
   $(missed.length?'sum-drill':'sum-again').focus({preventScroll:true});
@@ -936,7 +943,7 @@ function onMapClick(id,at){
     if(state.tries===0) toast(name,'good',at,900);
     settle(true); return;
   }
-  if(state.status[id]){toast(name+' is already filled in','',at); return;}
+  if(state.status[id]&&!staysBlank()){toast(name+' is already filled in','',at); return;}
   state.tries++; flash(id);
   toast(name,'bad',at);
   if(state.tries>=MAX_TRIES){settle(false); return;}
@@ -1008,10 +1015,10 @@ function render(){
       sub='See its name, capital and position.';
     }
   }else if(ph==='done'){
-    eyebrow='Round complete'; main=state.region+' · '+m.charAt(0).toUpperCase()+m.slice(1)+(m==='shape'&&state.challenge?' challenge':''); sub='Every country is filled in. Pan and zoom to look over the finished map.'; kind='';
+    eyebrow='Round complete'; main=state.region+' · '+m.charAt(0).toUpperCase()+m.slice(1)+(challengeOn()?' challenge':''); sub='Every country is filled in. Pan and zoom to look over the finished map.'; kind='';
   }else if(m==='find'){
     eyebrow='Find on the map'; main=cur?meta[cur].n:'';
-    if(!sub) sub=done===0&&state.tries===0?(coarse?'Tap it on the map. Pinch to zoom in on small ones.':'Click it on the map. Scroll to zoom in on small ones.'):'';
+    if(!sub) sub=done===0&&state.tries===0?(state.challengeFind?'Right answers will not stay filled in, so nothing gets ruled out.':coarse?'Tap it on the map. Pinch to zoom in on small ones.':'Click it on the map. Scroll to zoom in on small ones.'):'';
   }else{
     eyebrow=m==='name'?'Name this country':m==='shape'?(state.challenge?'Type this outline':'Name this outline'):'Type this country';
     main=ph==='reveal'&&cur?meta[cur].n:'Which country is this?';
@@ -1030,7 +1037,7 @@ function render(){
   const quiz=m!=='explore';
   $('count').hidden=!quiz; $('count').textContent=done+' / '+total;
   $('bar-fill').style.width=(quiz&&total?done/total*100:0)+'%';
-  $('legend').hidden=!quiz;
+  $('legend').hidden=!quiz||staysBlank();
   $('btn-reset').hidden=!(quiz&&live);
   $('btn-reset').disabled=done===0&&state.missed.size===0&&state.tries===0&&total===state.pool.length;
   $('tries').hidden=!((m==='find'||typing())&&live);
@@ -1041,8 +1048,9 @@ function render(){
   $('btn-skip').hidden=!(ph==='ask'&&quiz);
   $('btn-skip').textContent=m==='find'?'Show me':picking()?'Not sure':'Show answer';
   $('btn-next').hidden=!(ph==='reveal'&&state.waiting&&!typing());
-  $('btn-challenge').hidden=!(m==='shape'&&ph!=='done');
-  $('btn-challenge').setAttribute('aria-checked',String(state.challenge));
+  $('btn-challenge').hidden=!((m==='shape'||m==='find')&&ph!=='done');
+  $('btn-challenge').setAttribute('aria-checked',String(challengeOn()));
+  $('chal-text').textContent=m==='find'?'Challenge: stay blank':'Challenge: type it';
   for(const b of $('modes').children) b.setAttribute('aria-pressed',String(b.dataset.mode===m));
   saveRound();
 }
@@ -1058,7 +1066,7 @@ function labelRegions(){
 labelRegions();
 regionSel.value=state.region;
 $('mode-shape').hidden=!HAS_SHAPES;
-function savePrefs(){const p=store.get(); p.region=state.region; p.mode=state.mode; p.challenge=state.challenge; store.set(p);}
+function savePrefs(){const p=store.get(); p.region=state.region; p.mode=state.mode; p.challenge=state.challenge; p.challengeFind=state.challengeFind; store.set(p);}
 regionSel.addEventListener('change',()=>{
   state.region=regionSel.value; savePrefs(); setScope(); state.flew=false; state.back=null; redraw(true); enterRound();
 });
@@ -1076,7 +1084,10 @@ $('choices').addEventListener('click',e=>{const b=e.target.closest('.choice'); i
 $('typer').addEventListener('submit',e=>{e.preventDefault(); submitGuess();});
 $('btn-skip').addEventListener('click',giveUp);
 $('btn-reset').addEventListener('click',onReset);
-$('btn-challenge').addEventListener('click',()=>{state.challenge=!state.challenge; savePrefs(); enterRound();});
+$('btn-challenge').addEventListener('click',()=>{
+  if(state.mode==='shape') state.challenge=!state.challenge; else if(state.mode==='find') state.challengeFind=!state.challengeFind; else return;
+  savePrefs(); enterRound();
+});
 $('btn-next').addEventListener('click',()=>{if(state.phase==='reveal') next();});
 $('sum-again').addEventListener('click',()=>startRound());
 $('sum-drill').addEventListener('click',()=>startRound(state.lastMissed));

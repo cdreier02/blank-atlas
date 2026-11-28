@@ -9,6 +9,9 @@ and fills in with colour and printed names as you answer.
 
 - **Explore** – every country coloured in; tap one for its name, capital and position.
 - **Find** – you get a name and tap the country, with three tries.
+  Switch on **Challenge** to keep the map blank: a right answer flashes and counts, but is
+  not filled in, so you can still pick that country by mistake later. The coloured map is
+  revealed when the round ends.
 - **Name** – a country is highlighted and you pick from four nearby options.
 - **Shape** – only the country's outline, with no map around it; pick from four options.
   Switch on **Challenge** (top corner of the map) to type the name instead; it keeps its
