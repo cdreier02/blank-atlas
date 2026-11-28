@@ -386,8 +386,8 @@ const MAX_TRIES=3;
 const mq=q=>!!(window.matchMedia&&matchMedia(q).matches);
 const reduced=mq('(prefers-reduced-motion: reduce)');
 const coarse=mq('(pointer: coarse)');
-const MR=coarse?6:5;            /* dot radius on screen at the default zoom */
-const MR_MIN=3.2, HIT=coarse?20:13; /* smallest dot in a crowd; tap-target radius when there is room */
+const MR=coarse?6:5.5;                       /* dot radius at which it starts to turn translucent */
+const MR_MIN=coarse?3.8:3.2, MR_MAX=coarse?12:11, HIT=coarse?20:13; /* dot size limits; tap-target radius when there is room */
 
 /* ---------- small helpers ---------- */
 const store={
@@ -573,22 +573,22 @@ function syncMarkers(){
   }
   sizeMarkers();
 }
-/* Dots stay small at the default zoom, where they crowd, and grow as you zoom in: up to about twice the size,
-   but never past the point where neighbours would touch. The tap target around each one is larger still. */
+/* Every dot is the same size at any moment. That size follows how far in you are (pixels per degree on screen):
+   small when the whole world or a continent is in view, larger once you are close. Only the invisible tap target
+   differs from dot to dot, shrinking where neighbours are near so two targets never overlap. */
 function sizeMarkers(){
-  const k=curT.k, inv=1/k, grow=1+Math.min(1.1,Math.log2(k)*.42);
+  const k=curT.k, inv=1/k, z=ppd*k;
+  const r=clamp(2.2+1.35*Math.log2(1+z)+(coarse?.5:0),MR_MIN,MR_MAX);
+  const fo=(1-.42*clamp((r-MR)/(MR_MAX-MR),0,1)).toFixed(2);   /* a big dot turns translucent so the island under it shows */
   for(const m of markerList){
     if(!m.on) continue;
     const room=m.gap*k;
-    const r=Math.max(MR_MIN,Math.min(MR*grow,room*.46));
     const hit=Math.max(r,Math.min(Math.max(r+7,HIT),room*.5));
     m.r=r;
     m.dot.setAttribute('r',r*inv); m.hit.setAttribute('r',hit*inv);
-    /* a big dot turns translucent so the island under it still shows */
-    m.dot.style.setProperty('--fo',(1-.42*Math.min(1,Math.max(0,(r-MR)/(MR*1.1)))).toFixed(2));
+    m.dot.style.setProperty('--fo',fo);
   }
-  const shown=state.shown&&markerOf.get(state.shown);
-  ping.attr('r',((shown?shown.r:MR)*2.6+3)*inv);
+  ping.attr('r',(r*2.6+3)*inv);
 }
 /* ---------- Shape mode: one country's outline, alone, drawn around its own centre so it is not distorted ---------- */
 const shapeGeo={};
@@ -647,7 +647,7 @@ function updateWaters(){
     let on=w.vis&&z>=WATER_ZOOM[w.t]&&(w.k!=='s'||z*w.m>=w.w)&&!(w.h&&quiz&&poolSet.has(w.h)&&!state.status[w.h]);
     if(on){
       const cx=curT.applyX(w.x), cy=curT.applyY(w.y), hw=w.w/2+5, hh=w.fs*.62+3;
-      if(cx<-hw||cx>W+hw||cy<-hh||cy>H+hh) on=false;
+      if(cx<-hw||cx>W+hw||cy<-hh||cy>H+hh||(w.k==='o'&&(cx<hw-4||cx>W-hw+4))) on=false;
       else{
         for(const q of placed){
           if((q.n===w.n&&Math.hypot(q.cx-cx,q.cy-cy)<340)||(Math.abs(q.cx-cx)<q.hw+hw&&Math.abs(q.cy-cy)<q.hh+hh)){on=false; break;}
